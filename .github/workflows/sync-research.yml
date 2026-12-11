@@ -1,0 +1,51 @@
+name: Procesar Investigación con Gemini
+
+on:
+  push:
+    paths:
+      - 'borradores/**' # Se activa al subir archivos de NotebookLM aquí
+
+permissions:
+  contents: write # Da permiso al workflow para modificar el repo
+
+jobs:
+  procesar-y-publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Procesar con Gemini
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          npm install @google/genai
+          node -e '
+            const fs = require("fs");
+            const { GoogleGenAI } = require("@google/genai");
+            const ai = new GoogleGenAI();
+            
+            async function run() {
+              // Lee los archivos nuevos en borradores/
+              const files = fs.readdirSync("borradores");
+              for (const file of files) {
+                const content = fs.readFileSync(`borradores/${file}`, "utf8");
+                const response = await ai.models.generateContent({
+                  model: "gemini-2.5-flash",
+                  contents: `Convierte esta investigación en un documento Markdown técnico y bien estructurado:\n\n${content}`
+                });
+                fs.mkdirSync("docs", { recursive: true });
+                fs.writeFileSync(`docs/${file}`, response.text);
+                fs.unlinkSync(`borradores/${file}`); // Elimina el borrador
+              }
+            }
+            run();
+          '
+
+      - name: Guardar cambios en GitHub
+        run: |
+          git config user.name "Gemini Bot"
+          git config user.email "bot@noreply.github.com"
+          git add .
+          git commit -m "docs: agrega investigación procesada por Gemini" || exit 0
+          git push
